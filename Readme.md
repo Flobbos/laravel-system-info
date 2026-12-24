@@ -20,7 +20,17 @@ The package supports Laravel 9+ for the moment.
     php artisan laravel-system-info:install
     ```
 
-    This will add `SYSTEM_INFO_TOKEN=your-generated-token` to your .env file and publish `config/laravel-system-info.php`. Copy the token to your ServerSync dashboard for API authentication.
+    This adds `SYSTEM_INFO_TOKEN=your-generated-token` to your .env file, publishes `config/laravel-system-info.php` and checks for outdated packages once. Copy the token to your ServerSync dashboard for API authentication. If you cache the config, run `php artisan config:cache` again afterwards.
+
+3. Make sure Laravel's scheduler runs on the server (`* * * * * php artisan schedule:run`). It checks for outdated packages every day.
+
+### Updating from 1.0
+
+No changes are needed in your app. Until the first check has run, `outdated_packages` is empty and `outdated_checked_at` is `null`. To fill it right away:
+
+```
+php artisan laravel-system-info:check-outdated
+```
 
 ## Usage
 
@@ -48,11 +58,18 @@ The package supports Laravel 9+ for the moment.
     		{
     			"name": "some/package",
     			"version": "1.0.0",
-    			"latest": "1.1.0"
+    			"latest": "1.1.0",
+    			"latest-status": "semver-safe-update",
+    			"direct-dependency": true,
+    			"abandoned": false
     		}
-    	]
+    	],
+    	"outdated_checked_at": "2026-12-24T01:30:04+01:00",
+    	"outdated_error": null
     }
     ```
+
+-   Installed packages are read from Composer's own list on every request. Outdated packages come from the last daily check, because asking Composer takes too long for a request. `outdated_checked_at` says when that was (`null`: never), and `outdated_error` is set if the last check failed. The result of the check before it is kept.
 
 -   You can use this endpoint to fetch and display info for Laravel sites.
 
@@ -64,17 +81,22 @@ The package supports Laravel 9+ for the moment.
     <?php
 
     return [
-        'token' => env('SYSTEM_INFO_TOKEN', null),
+        // Without a token the endpoint refuses every request.
+        'token' => env('SYSTEM_INFO_TOKEN'),
+        // Daily check for outdated packages; null switches it off.
+        'check_at' => env('SYSTEM_INFO_CHECK_AT', '01:30'),
+        // Path to Composer, if it is not found on its own.
+        'composer' => env('SYSTEM_INFO_COMPOSER'),
     ];
     ```
 
--   Regenerate token if needed by rerunning the install command.
+-   Replace the token with `php artisan laravel-system-info:install --force`. Without `--force`, an existing token stays as it is.
 
 ## Security
 
--   The endpoint is protected by a custom middleware checking the Bearer token from .env.
+-   The endpoint is protected by a custom middleware checking the Bearer token from .env. Without a configured token it refuses every request. Versions before 1.1.0 let requests without a token in when none was configured, so update them.
 -   Ensure `APP_DEBUG=false` in production to avoid exposing sensitive info on errors.
--   The package doesn't access .env variables; it only runs Composer commands for package info.
+-   The endpoint starts no processes. Only the scheduled check runs Composer (`composer outdated`).
 
 ## Compatibility
 

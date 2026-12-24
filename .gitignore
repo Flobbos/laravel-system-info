@@ -23,3 +23,5 @@ yarn-error.log
 /.zed
 /.history
 .DS_Store
+
+/composer.lock

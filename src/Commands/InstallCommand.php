@@ -3,30 +3,48 @@
 namespace Flobbos\LaravelSystemInfo\Commands;
 
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 
 class InstallCommand extends Command
 {
-    protected $signature = 'laravel-system-info:install';
+    private const LINE = '/^SYSTEM_INFO_TOKEN=(.*)$/m';
+
+    protected $signature = 'laravel-system-info:install {--force : Replace an existing token}';
 
     protected $description = 'Install Laravel System Info package';
 
-    public function handle()
+    public function handle(): int
     {
-        $token = Str::random(32);
-        $this->info('Generated API token: ' . $token);
+        $path = $this->laravel->environmentFilePath();
+        $env = File::exists($path) ? File::get($path) : '';
+        $current = preg_match(self::LINE, $env, $match) ? trim($match[1]) : '';
 
-        // Add to .env
-        $this->appendToEnv('SYSTEM_INFO_TOKEN=' . $token);
+        if ($current !== '' && ! $this->option('force')) {
+            $this->info('SYSTEM_INFO_TOKEN is already set in .env and stays as it is. Use --force to replace it.');
+        } else {
+            $token = Str::random(40);
+            File::put($path, $this->withToken($env, $token));
+            $this->info('Generated API token: '.$token);
+            $this->info('Copy it to ServerSync. If the config is cached, run "php artisan config:cache" again.');
+        }
 
-        $this->call('vendor:publish', ['--provider' => 'Flobbos\\LaravelSystemInfo\\LaravelSystemInfoServiceProvider', '--tag' => 'laravel-system-info-config']);
+        $this->call('vendor:publish', ['--tag' => 'laravel-system-info-config']);
 
-        $this->info('Package installed successfully. Copy the token to ServerSync.');
+        // A first answer right away; if it fails, the scheduled check tries again.
+        $this->call('laravel-system-info:check-outdated');
+
+        return self::SUCCESS;
     }
 
-    protected function appendToEnv($line)
+    private function withToken(string $env, string $token): string
     {
-        $path = base_path('.env');
-        file_put_contents($path, PHP_EOL . $line, FILE_APPEND);
+        $line = 'SYSTEM_INFO_TOKEN='.$token;
+
+        if (preg_match(self::LINE, $env)) {
+            return preg_replace(self::LINE, $line, $env);
+        }
+
+        return ($env === '' ? '' : rtrim($env, "\r\n")."\n").$line."\n";
     }
 }
